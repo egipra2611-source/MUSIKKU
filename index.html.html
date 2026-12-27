@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Musikku</title>
+<style>
+:root{color-scheme:dark;--bg:#14121f;--panel:#1f1c30;--line:#343049;--text:#eeeaf7;--dim:#a29cba;--acc:#ffb347}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.4 system-ui,sans-serif;padding:0 16px 210px}
+main{max-width:680px;margin:auto}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:20px 0 12px}
+h1{margin:0;font:700 1.7rem Georgia,serif}
+button,input{font:inherit;color:inherit}
+button{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 14px;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:2px solid var(--acc)}
+.utama,.aktif{background:var(--acc);color:#1b1300;border-color:var(--acc);font-weight:700}
+#cari{width:100%;padding:11px;border-radius:8px;border:1px solid var(--line);background:var(--panel)}
+#info{color:var(--dim);font-size:.9rem}
+ul{list-style:none;padding:0;margin:0}
+li{display:flex;gap:8px;border-bottom:1px solid var(--line)}
+li button{background:none;border:0}
+li .judul{flex:1;text-align:left;padding:14px 4px;overflow-wrap:anywhere}
+li.main .judul{color:var(--acc);font-weight:700}
+footer{position:fixed;left:0;right:0;bottom:0;background:var(--panel);border-top:1px solid var(--line);padding:12px 16px}
+footer>div{max-width:680px;margin:auto}
+#now{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:700}
+.waktu{display:flex;align-items:center;gap:8px;color:var(--dim);font-size:.85rem;margin:8px 0}
+input[type=range]{flex:1;min-width:0;accent-color:var(--acc)}
+.kontrol{display:flex;justify-content:center;gap:8px}
+.kontrol button{flex:1;padding:10px 4px;background:var(--bg)}
+.kontrol .utama,.kontrol .aktif{background:var(--acc)}
+.tambah{position:relative;border-radius:8px;padding:10px 14px}
+.tambah input{position:absolute;inset:0;width:100%;height:100%;opacity:0}
+.tambah:focus-within{outline:2px solid var(--text)}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Musikku</h1><label class="utama tambah">Tambah lagu<input type="file" id="file" accept="audio/*" multiple></label></header>
+<input type="search" id="cari" placeholder="Cari lagu" aria-label="Cari lagu">
+<p id="info" role="status"></p>
+<ul id="daftar"></ul>
+</main>
+<footer><div>
+<div id="now">Belum ada lagu diputar</div>
+<div class="waktu"><span id="t">0:00</span><input type="range" id="geser" min="0" max="100" value="0" aria-label="Posisi lagu"><span id="d">0:00</span></div>
+<div class="kontrol">
+<button id="acak" aria-pressed="false">Acak</button>
+<button id="prev">Mundur</button>
+<button id="play" class="utama">Putar</button>
+<button id="next">Maju</button>
+<button id="ulang" aria-pressed="false">Ulang 1</button>
+</div>
+</div></footer>
+<audio id="audio"></audio>
+<script>
+const $=id=>document.getElementById(id), audio=$('audio');
+let lagu=[], kini=null, url=null, acak=false, db=null;
+const info=t=>$('info').textContent=t;
+const fmt=s=>isFinite(s)?Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0'):'0:00';
+const gagal=()=>info('Penyimpanan tidak tersedia atau penuh. Lagu tetap bisa diputar, tetapi perlu dipilih ulang setelah halaman ditutup.');
+
+function simpan(aksi){
+  if(!db)return gagal();
+  try{const tx=db.transaction('lagu','readwrite');aksi(tx.objectStore('lagu'));tx.onabort=gagal;}
+  catch(e){gagal();}
+}
+function tampil(){
+  const q=$('cari').value.toLowerCase(), ul=$('daftar');
+  ul.textContent='';
+  lagu.filter(l=>l.nama.toLowerCase().includes(q)).forEach(l=>{
+    const li=document.createElement('li'), j=document.createElement('button'), h=document.createElement('button');
+    if(l===kini)li.className='main';
+    j.className='judul'; j.textContent=l.nama; j.onclick=()=>putar(l);
+    h.textContent='Hapus'; h.onclick=()=>hapus(l);
+    li.append(j,h); ul.append(li);
+  });
+  if(!lagu.length)ul.innerHTML='<li><p>Belum ada lagu. Ketuk <b>Tambah lagu</b> untuk memilih file MP3.</p></li>';
+}
+function putar(l){
+  if(url)URL.revokeObjectURL(url);
+  kini=l; url=URL.createObjectURL(l.file); audio.src=url;
+  audio.play().catch(()=>info('Lagu ini tidak bisa diputar.'));
+  $('now').textContent=l.nama;
+  if('mediaSession' in navigator)navigator.mediaSession.metadata=new MediaMetadata({title:l.nama,artist:'Musikku'});
+  tampil();
+}
+function pindah(arah){
+  if(!lagu.length)return;
+  let i=lagu.indexOf(kini);
+  if(acak&&lagu.length>1){let n;do{n=Math.floor(Math.random()*lagu.length)}while(n===i);i=n;}
+  else i=i<0?0:(i+arah+lagu.length)%lagu.length;
+  putar(lagu[i]);
+}
+function hapus(l){
+  if(l===kini){audio.pause();audio.removeAttribute('src');audio.load();kini=null;$('now').textContent='Belum ada lagu diputar';$('t').textContent=$('d').textContent='0:00';$('geser').value=0;}
+  lagu=lagu.filter(x=>x!==l);
+  simpan(s=>s.delete(l.id)); tampil();
+}
+const toggle=()=>{if(!kini)return pindah(1);audio.paused?audio.play():audio.pause();};
+
+$('file').onchange=e=>{
+  info('');
+  const baru=[...e.target.files].map(f=>({id:Date.now()+'-'+Math.random(),nama:f.name.replace(/\.[^.]+$/,''),file:f}));
+  lagu.push(...baru);
+  simpan(s=>baru.forEach(l=>s.put(l)));
+  e.target.value=''; tampil();
+};
+$('cari').oninput=tampil;
+$('play').onclick=toggle;
+$('next').onclick=()=>pindah(1);
+$('prev').onclick=()=>pindah(-1);
+for(const id of ['acak','ulang'])$(id).onclick=e=>{
+  const on=e.target.classList.toggle('aktif');
+  e.target.setAttribute('aria-pressed',on);
+  if(id==='acak')acak=on;else audio.loop=on;
+};
+audio.onplay=()=>$('play').textContent='Jeda';
+audio.onpause=()=>$('play').textContent='Putar';
+audio.onended=()=>pindah(1);
+audio.onloadedmetadata=()=>$('d').textContent=fmt(audio.duration);
+audio.ontimeupdate=()=>{$('t').textContent=fmt(audio.currentTime);$('geser').value=audio.currentTime/audio.duration*100||0;};
+$('geser').oninput=e=>{if(audio.duration)audio.currentTime=e.target.value/100*audio.duration;};
+if('mediaSession' in navigator){
+  const ms=navigator.mediaSession;
+  ms.setActionHandler('play',()=>audio.play());
+  ms.setActionHandler('pause',()=>audio.pause());
+  ms.setActionHandler('nexttrack',()=>pindah(1));
+  ms.setActionHandler('previoustrack',()=>pindah(-1));
+}
+
+tampil();
+try{
+  const req=indexedDB.open('musikku',1);
+  req.onupgradeneeded=()=>req.result.createObjectStore('lagu',{keyPath:'id'});
+  req.onerror=gagal;
+  req.onsuccess=()=>{
+    db=req.result;
+    const all=db.transaction('lagu').objectStore('lagu').getAll();
+    all.onsuccess=()=>{lagu=all.result.concat(lagu);tampil();};
+  };
+}catch(e){gagal();}
+</script>
+</body>
+</html>
